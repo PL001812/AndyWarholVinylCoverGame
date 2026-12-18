@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Peel Slowly and See — 普普藝術香蕉剝皮體驗</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts：手寫簽名體 Dancing Script 與繁體中文思源黑體 Noto Sans TC -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #FFFFFF;
+            color: #111111;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .warhol-signature {
+            font-family: 'Dancing Script', cursive;
+        }
+
+        /* 畫布容器禁止觸控捲動，確保拖曳剝皮順暢 */
+        #gameCanvas {
+            touch-action: none;
+            cursor: grab;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #gameCanvas:active {
+            cursor: grabbing;
+        }
+
+        /* 提示箭頭微弱脈衝動畫 */
+        @keyframes pulse-left {
+            0%, 100% { transform: translateX(0); opacity: 1; }
+            50% { transform: translateX(-5px); opacity: 0.7; }
+        }
+        .animate-pulse-left {
+            animation: pulse-left 1.8s ease-in-out infinite;
+        }
+
+        /* 按鈕普普藝術按壓效果 */
+        .pop-btn {
+            transition: transform 0.1s ease, box-shadow 0.1s ease;
+            box-shadow: 3px 3px 0px #111111;
+        }
+        .pop-btn:hover {
+            transform: translate(-1px, -1px);
+            box-shadow: 4px 4px 0px #111111;
+        }
+        .pop-btn:active {
+            transform: translate(2px, 2px);
+            box-shadow: 1px 1px 0px #111111;
+        }
+
+        /* 自訂訊息提示框動畫 */
+        @keyframes slide-up {
+            from { transform: translate(-50%, 20px); opacity: 0; }
+            to { transform: translate(-50%, 0); opacity: 1; }
+        }
+        .toast-show {
+            animation: slide-up 0.3s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between bg-white p-3 sm:p-6">
+
+    <!-- 頂部控制列 -->
+    <header class="w-full max-w-lg flex items-center justify-between z-20">
+        <div class="flex items-center gap-2">
+            <span class="inline-block w-3 h-3 rounded-full bg-[#FFE600] border-2 border-black"></span>
+            <h1 class="text-sm sm:text-base font-bold tracking-wider uppercase text-neutral-800">
+                普普藝術香蕉剝皮體驗
+            </h1>
+        </div>
+        <button id="soundToggleBtn" type="button"
+                class="pop-btn flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-bold bg-white border-2 border-black rounded-full">
+            <span id="soundIcon">🔊</span>
+            <span id="soundText">音效開</span>
+        </button>
+    </header>
+
+    <!-- 主要遊戲唱片封面區 -->
+    <main class="w-full max-w-lg flex-1 flex flex-col items-center justify-center my-2 relative">
+        <!-- 唱片封面正方形卡片 -->
+        <div id="albumCover"
+             class="relative w-full aspect-square bg-white rounded-xl border-2 border-neutral-100 shadow-[0_12px_40px_rgba(0,0,0,0.08)] overflow-hidden flex flex-col items-center justify-center">
+            
+            <!-- 經典標語：◄ PEEL SLOWLY AND SEE -->
+            <div id="peelPromptTag"
+                 class="absolute top-[7%] right-[8%] sm:right-[10%] z-10 pointer-events-none flex items-center gap-1.5 select-none">
+                <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-black animate-pulse-left" viewBox="0 0 24 24">
+                    <path d="M18 4L6 12l12 8V4z"/>
+                </svg>
+                <span class="text-[11px] sm:text-xs font-bold tracking-[0.12em] text-black">
+                    PEEL SLOWLY AND SEE
+                </span>
+            </div>
+
+            <!-- 互動繪圖 Canvas (香蕉雙層繪製 + 捲曲物理 + 彩帶粒子) -->
+            <canvas id="gameCanvas" class="w-full h-full block"></canvas>
+
+            <!-- 底部 Andy Warhol 手寫簽名 -->
+            <div class="absolute bottom-[5%] right-[12%] pointer-events-none select-none z-10">
+                <span class="warhol-signature text-3xl sm:text-5xl text-[#151515] tracking-wide drop-shadow-[0_1px_0_rgba(255,255,255,0.8)]"
+                      style="transform: rotate(-3deg); display: inline-block;">
+                    Andy Warhol
+                </span>
+            </div>
+
+            <!-- 完成時浮現的藝術揭曉徽章 -->
+            <div id="revealBanner"
+                 class="absolute top-[14%] left-[6%] sm:left-[8%] z-20 pointer-events-none opacity-0 transition-opacity duration-500 transform -rotate-3">
+                <div class="bg-[#FF2E7E] text-white border-2 border-black px-3 py-1.5 rounded-lg shadow-[3px_3px_0_#111]">
+                    <p class="text-xs sm:text-sm font-black tracking-wide">已揭曉！</p>
+                    <p class="text-[10px] sm:text-xs font-medium">Andy Warhol 的隱藏藝術</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 進度條與操作提示 -->
+        <div class="w-full mt-4 px-1">
+            <div class="flex items-center justify-between text-xs sm:text-sm font-bold text-neutral-700 mb-1.5">
+                <span id="statusHint">從蒂頭往下滑動，慢慢撕開…</span>
+                <span id="progressPercent" class="font-black text-black bg-[#FFE600] px-2 py-0.5 rounded border border-black">0%</span>
+            </div>
+            <div class="w-full h-3 bg-neutral-100 border-2 border-black rounded-full overflow-hidden">
+                <div id="progressBar"
+                     class="h-full bg-[#FFE600] transition-[width,background-color] duration-100"
+                     style="width: 0%;"></div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 底部動作按鈕列 -->
+    <footer class="w-full max-w-lg flex flex-wrap items-center justify-center gap-3 pb-2 z-20">
+        <button id="replayBtn" type="button"
+                class="pop-btn flex-1 min-w-[130px] flex items-center justify-center gap-2 px-4 py-2.5 bg-[#FFE600] text-black font-black text-sm border-2 border-black rounded-xl">
+            <span>↺</span>
+            <span>重新體驗</span>
+        </button>
+        <button id="downloadBtn" type="button"
+                class="pop-btn flex-1 min-w-[130px] flex items-center justify-center gap-2 px-4 py-2.5 bg-white text-black font-bold text-sm border-2 border-black rounded-xl">
+            <span>⬇</span>
+            <span>下載作品</span>
+        </button>
+        <button id="shareBtn" type="button"
+                class="pop-btn flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#F48FB1] text-black font-bold text-sm border-2 border-black rounded-xl">
+            <span>↗</span>
+            <span>分享</span>
+        </button>
+    </footer>
+
+    <!-- 自訂提示訊息 Toast (取代 alert) -->
+    <div id="toast"
+         class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 hidden bg-black text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-full border-2 border-[#FFE600] shadow-lg whitespace-nowrap">
+    </div>
+
+    <script>
+        /**
+         * Peel Slowly and See — 普普藝術香蕉剝皮體驗
+         * 使用單一 HTML5 Canvas 繪製：
+         * 1. 底層：普普風網版印刷粉紅香蕉 (#F48FB1 / #E91E63)
+         * 2. 表層：普普黃香蕉皮 (#FFE600 + 粗獷黑色網印斑點)
+         * 3. 物理捲曲翻折：依據 progress (0 ~ 1) 動態計算剝除切線，繪製翻折的米白色香蕉皮內側與立體陰影
+         * 4. Web Audio API：低通濾波白噪音動態模擬撕開貼紙的沙沙聲
+         */
+
+        // --- DOM 元素 ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const soundToggleBtn = document.getElementById('soundToggleBtn');
+        const soundIcon = document.getElementById('soundIcon');
+        const soundText = document.getElementById('soundText');
+        const statusHint = document.getElementById('statusHint');
+        const progressPercent = document.getElementById('progressPercent');
+        const progressBar = document.getElementById('progressBar');
+        const revealBanner = document.getElementById('revealBanner');
+        const peelPromptTag = document.getElementById('peelPromptTag');
+        const replayBtn = document.getElementById('replayBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const shareBtn = document.getElementById('shareBtn');
+        const toastEl = document.getElementById('toast');
+
+        // --- 狀態變數 ---
+        let soundEnabled = true;
+        let peelProgress = 0;       // 0.0 (未剝開) ~ 1.0 (完全剝開)
+        let targetProgress = 0;     // 目標進度（用於自動完成或重置動畫）
+        let isDragging = false;
+        let isCompleted = false;
+        let isAnimatingAuto = false;
+        let lastPointerY = 0;
+        let lastPointerTime = 0;
+        let lastVibrateTime = 0;
+
+        // 邏輯畫布尺寸（以 1000x1000 為設計座標系，自動縮放適配螢幕）
+        const BASE_SIZE = 1000;
+        let dpr = window.devicePixelRatio || 1;
+        let viewSize = 500;
+
+        // 網版印刷斑點種子資料（固定位置，避免重繪閃爍）
+        const halftoneDots = [];
+        const inkSplatters = [];
+        for (let i = 0; i < 140; i++) {
+            halftoneDots.push({
+                t: Math.random(),                    // 沿著香蕉長度 0~1
+                u: (Math.random() - 0.5) * 0.9,      // 橫向偏移
+                r: 2 + Math.random() * 6.5,          // 半徑
+                angle: Math.random() * Math.PI
+            });
+        }
+        for (let i = 0; i < 38; i++) {
+            inkSplatters.push({
+                t: 0.08 + Math.random() * 0.84,
+                u: (Math.random() - 0.5) * 0.85,
+                w: 8 + Math.random() * 26,
+                h: 3 + Math.random() * 9,
+                rot: (Math.random() - 0.5) * 1.4
+            });
+        }
+
+        // 彩帶粒子陣列 (Confetti)
+        let confettiParticles = [];
+
+        // --- Web Audio API 撕紙音效引擎 ---
+        let audioCtx = null;
+        let noiseNode = null;
+        let filterNode = null;
+        let gainNode = null;
+        let isAudioInitialized = false;
+
+        function initAudio() {
+            if (isAudioInitialized) return;
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContext) return;
+                audioCtx = new AudioContext();
+
+                // 產生 2 秒循環的白噪音 Buffer
+                const bufferSize = audioCtx.sampleRate * 2;
+                const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const output = noiseBuffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    output[i] = Math.random() * 2 - 1;
+                }
+
+                noiseNode = audioCtx.createBufferSource();
+                noiseNode.buffer = noiseBuffer;
+                noiseNode.loop = true;
+
+                // 帶通/低通濾波器模擬紙張纖維撕裂聲
+                filterNode = audioCtx.createBiquadFilter();
+                filterNode.type = 'bandpass';
+                filterNode.frequency.value = 1200;
+                filterNode.Q.value = 1.2;
+
+                gainNode = audioCtx.createGain();
+                gainNode.gain.value = 0;
+
+                noiseNode.connect(filterNode);
+                filterNode.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+                noiseNode.start();
+
+                isAudioInitialized = true;
+            } catch (err) {
+                console.warn('Web Audio API 初始化失敗:', err);
+            }
+        }
+
+        // 依據拖曳速度觸發撕開貼紙音效
+        function updatePeelSound(speed) {
+            if (!soundEnabled || !isAudioInitialized || !audioCtx || !gainNode) return;
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+            const clampedSpeed = Math.min(Math.max(speed, 0), 2.5);
+            const now = audioCtx.currentTime;
+            // 速度越快，音量越大且頻率越高
+            const targetGain = clampedSpeed * 0.14;
+            const targetFreq = 850 + clampedSpeed * 1100;
+
+            gainNode.gain.setTargetAtTime(targetGain, now, 0.03);
+            filterNode.frequency.setTargetAtTime(targetFreq, now, 0.04);
+        }
+
+        function stopPeelSound() {
+            if (gainNode && audioCtx) {
+                gainNode.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+            }
+        }
+
+        // 播放完成時的普普風慶祝和弦
+        function playCompleteChime() {
+            if (!soundEnabled) return;
+            initAudio();
+            if (!audioCtx) return;
+            if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+
+            const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+            const now = audioCtx.currentTime;
+            notes.forEach((freq, idx) => {
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+                g.gain.setValueAtTime(0.08, now + idx * 0.06);
+                g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + 0.45);
+                osc.connect(g);
+                g.connect(audioCtx.destination);
+                osc.start(now + idx * 0.06);
+                osc.stop(now + idx * 0.06 + 0.46);
+            });
+        }
+
+        // 輕微觸覺震動回饋
+        function triggerVibrate(duration = 12) {
+            const now = performance.now();
+            if (now - lastVibrateTime > 45 && navigator.vibrate) {
+                try {
+                    navigator.vibrate(duration);
+                    lastVibrateTime = now;
+                } catch (e) {}
+            }
+        }
+
+        // 顯示自訂 Toast 提示
+        let toastTimer = null;
+        function showToast(msg) {
+            toastEl.textContent = msg;
+            toastEl.classList.remove('hidden');
+            toastEl.classList.add('toast-show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toastEl.classList.add('hidden');
+                toastEl.classList.remove('toast-show');
+            }, 2400);
+        }
+
+        // --- 香蕉幾何路徑定義 (以 1000x1000 座標系繪製經典弧形) ---
+        // 香蕉主體輪廓
+        function traceBananaBody(context) {
+            context.beginPath();
+            // 蒂頭右上連接處
+            context.moveTo(705, 165);
+            // 香蕉右側外弧 (飽滿的曲線)
+            context.bezierCurveTo(830, 265, 815, 515, 650, 700);
+            context.bezierCurveTo(510, 855, 325, 895, 200, 868);
+            // 底部黑尖端
+            context.bezierCurveTo(162, 858, 150, 838, 178, 810);
+            // 香蕉左側內弧
+            context.bezierCurveTo(290, 710, 455, 540, 565, 350);
+            context.bezierCurveTo(615, 265, 648, 200, 675, 165);
+            context.closePath();
+        }
+
+        // 香蕉蒂頭路徑
+        function traceBananaStem(context) {
+            context.beginPath();
+            context.moveTo(668, 175);
+            context.bezierCurveTo(645, 128, 615, 95, 590, 75);
+            context.bezierCurveTo(582, 68, 592, 54, 612, 60);
+            context.bezierCurveTo(642, 68, 682, 108, 708, 172);
+            context.closePath();
+        }
+
+        // --- 繪製底層：粉紅香蕉 (普普藝術網版印刷質感) ---
+        function drawPinkBananaLayer() {
+            ctx.save();
+            // 淡淡的投影讓粉紅香蕉更有立體感
+            ctx.shadowColor = 'rgba(233, 30, 99, 0.14)';
+            ctx.shadowBlur = 18;
+            ctx.shadowOffsetX = 6;
+            ctx.shadowOffsetY = 8;
+
+            traceBananaBody(ctx);
+            const pinkGrad = ctx.createLinearGradient(250, 850, 750, 180);
+            pinkGrad.addColorStop(0, '#F8A1BE');
+            pinkGrad.addColorStop(0.55, '#F48FB1');
+            pinkGrad.addColorStop(1, '#F06292');
+            ctx.fillStyle = pinkGrad;
+            ctx.fill();
+            ctx.restore();
+
+            // 裁切至粉紅香蕉內部繪製陰影與網印斑點
+            ctx.save();
+            traceBananaBody(ctx);
+            ctx.clip();
+
+            // 左側深粉紅陰影筆觸
+            ctx.beginPath();
+            ctx.moveTo(665, 175);
+            ctx.bezierCurveTo(600, 310, 470, 520, 200, 825);
+            ctx.lineTo(140, 890);
+            ctx.lineTo(310, 880);
+            ctx.bezierCurveTo(490, 680, 605, 480, 700, 220);
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(233, 30, 99, 0.48)';
+            ctx.fill();
+
+            // 中央柔白高光
+            ctx.beginPath();
+            ctx.moveTo(735, 225);
+            ctx.bezierCurveTo(790, 350, 720, 560, 485, 760);
+            ctx.bezierCurveTo(600, 590, 685, 420, 710, 225);
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(255, 220, 232, 0.55)';
+            ctx.fill();
+
+            // 網版印刷深粉紅/黑色斑點紋理
+            inkSplatters.forEach(s => {
+                const pos = getCenterPoint(s.t);
+                const x = pos.x + s.u * pos.w * 0.9;
+                const y = pos.y + s.u * 28;
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.rotate(s.rot);
+                ctx.fillStyle = s.t < 0.2 || s.t > 0.85 ? 'rgba(216, 27, 96, 0.85)' : 'rgba(233, 30, 99, 0.55)';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, s.w * 0.8, s.h * 0.65, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+
+            // 細微網點
+            halftoneDots.forEach(d => {
+                const pos = getCenterPoint(d.t);
+                const x = pos.x + d.u * pos.w;
+                const y = pos.y - d.u * 15;
+                ctx.fillStyle = 'rgba(173, 20, 87, 0.35)';
+                ctx.beginPath();
+                ctx.arc(x, y, d.r * 0.7, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // 粉紅香蕉外輪廓線條
+            traceBananaBody(ctx);
+            ctx.strokeStyle = '#C2185B';
+            ctx.lineWidth = 6;
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        // 取得香蕉中心軸線座標（t: 0=頂部蒂頭, 1=底部尖端）
+        function getCenterPoint(t) {
+            const x = 688 * (1 - t) * (1 - t) + 640 * 2 * (1 - t) * t + 210 * t * t;
+            const y = 165 * (1 - t) * (1 - t) + 560 * 2 * (1 - t) * t + 845 * t * t;
+            // 香蕉在此處的大約寬度
+            const w = Math.sin(Math.pow(t, 0.85) * Math.PI) * 185 + 35;
+            return { x, y, w };
+        }
+
+        // --- 繪製表層：黃色香蕉皮 (含即時撕開裁切) ---
+        function drawYellowPeelLayer(progress) {
+            if (progress >= 0.999) return;
+
+            // 計算撕開的水平切線 Y 座標 (從 130 往下至 900)
+            const peelY = 120 + progress * 775;
+
+            ctx.save();
+            // 僅繪製尚未被撕開的下半部黃色區域
+            ctx.beginPath();
+            ctx.rect(0, peelY, BASE_SIZE, BASE_SIZE - peelY);
+            ctx.clip();
+
+            // 蒂頭 (若還沒撕過蒂頭位置)
+            if (peelY < 200) {
+                traceBananaStem(ctx);
+                ctx.fillStyle = '#111111';
+                ctx.fill();
+            }
+
+            // 黃色主體
+            traceBananaBody(ctx);
+            ctx.fillStyle = '#FFE600';
+            ctx.fill();
+
+            // 裁切至黃色香蕉內部繪製粗獷黑色普普陰影
+            ctx.save();
+            traceBananaBody(ctx);
+            ctx.clip();
+
+            // 經典左側粗黑輪廓陰影
+            ctx.beginPath();
+            ctx.moveTo(672, 165);
+            ctx.bezierCurveTo(605, 315, 445, 550, 178, 818);
+            ctx.lineTo(135, 895);
+            ctx.lineTo(295, 890);
+            ctx.bezierCurveTo(445, 725, 560, 540, 685, 220);
+            ctx.closePath();
+            ctx.fillStyle = '#111111';
+            ctx.fill();
+
+            // 頂部蒂頭延伸的黑紋
+            ctx.beginPath();
+            ctx.moveTo(645, 165);
+            ctx.lineTo(725, 165);
+            ctx.lineTo(705, 245);
+            ctx.lineTo(665, 230);
+            ctx.closePath();
+            ctx.fillStyle = '#111111';
+            ctx.fill();
+
+            // 網版印刷粗獷黑斑點
+            inkSplatters.forEach(s => {
+                const pos = getCenterPoint(s.t);
+                const x = pos.x + s.u * pos.w * 0.95;
+                const y = pos.y + s.u * 22;
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.rotate(s.rot);
+                ctx.fillStyle = '#111111';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, s.w, s.h, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+
+            // 網點細節
+            halftoneDots.forEach(d => {
+                const pos = getCenterPoint(d.t);
+                const x = pos.x + d.u * pos.w;
+                const y = pos.y - d.u * 12;
+                ctx.fillStyle = '#111111';
+                ctx.beginPath();
+                ctx.arc(x, y, d.r * 0.85, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // 底部黑尖端
+            ctx.beginPath();
+            ctx.arc(195, 845, 42, 0, Math.PI * 2);
+            ctx.fillStyle = '#111111';
+            ctx.fill();
+
+            ctx.restore();
+
+            // 粗黑邊框強化普普視覺
+            traceBananaBody(ctx);
+            ctx.strokeStyle = '#111111';
+            ctx.lineWidth = 7;
+            ctx.stroke();
+
+            ctx.restore();
+
+            // --- 繪製向下捲曲翻折的香蕉皮內側 (3D 折紙感) ---
+            if (progress > 0.01 && progress < 0.98) {
+                drawCurledPeelFlap(peelY, progress);
+            }
+        }
+
+        // 繪製翻折下來的米白色香蕉皮內側與立體陰影
+        function drawCurledPeelFlap(peelY, progress) {
+            const center = getCenterPoint(progress);
+            // 翻折幅度隨進度變化，中間最寬
+            const flapWidth = Math.max(95, center.w * 1.15);
+            const flapHeight = Math.min(200, 45 + Math.sin(progress * Math.PI) * 145);
+            const curlX = center.x;
+
+            ctx.save();
+
+            // 翻折在下方黃皮/粉紅肉上的投影
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
+            ctx.shadowBlur = 22;
+            ctx.shadowOffsetX = -6;
+            ctx.shadowOffsetY = 14;
+
+            // 米白色香蕉皮內側弧形
+            ctx.beginPath();
+            ctx.moveTo(curlX - flapWidth * 0.52, peelY);
+            ctx.bezierCurveTo(
+                curlX - flapWidth * 0.68, peelY + flapHeight * 0.55,
+                curlX - flapWidth * 0.35, peelY + flapHeight * 1.12,
+                curlX + flapWidth * 0.12, peelY + flapHeight
+            );
+            ctx.bezierCurveTo(
+                curlX + flapWidth * 0.55, peelY + flapHeight * 0.88,
+                curlX + flapWidth * 0.62, peelY + flapHeight * 0.35,
+                curlX + flapWidth * 0.52, peelY
+            );
+            ctx.closePath();
+
+            const innerGrad = ctx.createLinearGradient(
+                curlX, peelY,
+                curlX - 30, peelY + flapHeight
+            );
+            innerGrad.addColorStop(0, '#FFFDF5');   // 折痕處亮白
+            innerGrad.addColorStop(0.35, '#FAF2C8'); // 香蕉皮內側淡黃米白
+            innerGrad.addColorStop(1, '#E6D99C');    // 邊緣微陰影
+
+            ctx.fillStyle = innerGrad;
+            ctx.fill();
+
+            ctx.strokeStyle = 'rgba(17, 17, 17, 0.75)';
+            ctx.lineWidth = 3.5;
+            ctx.stroke();
+
+            // 折痕亮線（強調貼紙被折起的瞬間高光）
+            ctx.shadowColor = 'transparent';
+            ctx.beginPath();
+            ctx.moveTo(curlX - flapWidth * 0.48, peelY + 2);
+            ctx.lineTo(curlX + flapWidth * 0.48, peelY + 2);
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 4;
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        // 尚未開始剝皮時的脈衝引導圈（提示從蒂頭往下拉）
+        function drawStartHint(time) {
+            if (peelProgress > 0.03 || isDragging || isCompleted) return;
+            const pulse = (Math.sin(time * 0.005) + 1) / 2;
+            const radius = 28 + pulse * 26;
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(648, 125, radius, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(255, 46, 126, ${0.65 - pulse * 0.45})`;
+            ctx.lineWidth = 5;
+            ctx.stroke();
+
+            // 向下小箭頭提示
+            const arrowY = 185 + pulse * 16;
+            ctx.beginPath();
+            ctx.moveTo(648, arrowY);
+            ctx.lineTo(632, arrowY - 18);
+            ctx.moveTo(648, arrowY);
+            ctx.lineTo(664, arrowY - 18);
+            ctx.strokeStyle = `rgba(17, 17, 17, ${0.75 - pulse * 0.3})`;
+            ctx.lineWidth = 5;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // --- 普普風彩帶粒子系統 ---
+        function spawnConfetti() {
+            const colors = ['#FFE600', '#FF2E7E', '#00E5FF', '#111111', '#F48FB1', '#FFFFFF'];
+            confettiParticles = [];
+            for (let i = 0; i < 85; i++) {
+                confettiParticles.push({
+                    x: BASE_SIZE * 0.5 + (Math.random() - 0.5) * 400,
+                    y: BASE_SIZE * 0.35 + (Math.random() - 0.5) * 150,
+                    vx: (Math.random() - 0.5) * 18,
+                    vy: -8 - Math.random() * 14,
+                    size: 10 + Math.random() * 16,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    rot: Math.random() * Math.PI * 2,
+                    vRot: (Math.random() - 0.5) * 0.25,
+                    life: 1.0
+                });
+            }
+        }
+
+        function updateAndDrawConfetti() {
+            if (confettiParticles.length === 0) return;
+            for (let i = confettiParticles.length - 1; i >= 0; i--) {
+                const p = confettiParticles[i];
+                p.vy += 0.42; // 重力
+                p.x += p.vx;
+                p.y += p.vy;
+                p.rot += p.vRot;
+                p.life -= 0.008;
+
+                if (p.life <= 0 || p.y > BASE_SIZE + 50) {
+                    confettiParticles.splice(i, 1);
+                    continue;
+                }
+
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.rot);
+                ctx.globalAlpha = Math.max(0, p.life);
+                ctx.fillStyle = p.color;
+                ctx.fillRect(-p.size / 2, -p.size * 0.3, p.size, p.size * 0.6);
+                ctx.strokeStyle = '#111';
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(-p.size / 2, -p.size * 0.3, p.size, p.size * 0.6);
+                ctx.restore();
+            }
+        }
+
+        // --- UI 狀態更新 ---
+        function updateUI() {
+            const pct = Math.min(100, Math.round(peelProgress * 100));
+            progressPercent.textContent = `${pct}%`;
+            progressBar.style.width = `${pct}%`;
+
+            if (isCompleted) {
+                progressBar.style.backgroundColor = '#FF2E7E';
+                progressPercent.style.backgroundColor = '#FF2E7E';
+                progressPercent.style.color = '#FFFFFF';
+                statusHint.textContent = '已揭曉！Andy Warhol 的隱藏藝術';
+                revealBanner.classList.remove('opacity-0');
+                peelPromptTag.classList.add('opacity-40');
+            } else {
+                progressBar.style.backgroundColor = '#FFE600';
+                progressPercent.style.backgroundColor = '#FFE600';
+                progressPercent.style.color = '#111111';
+                revealBanner.classList.add('opacity-0');
+                peelPromptTag.classList.remove('opacity-40');
+
+                if (pct === 0) {
+                    statusHint.textContent = '從蒂頭往下滑動，慢慢撕開…';
+                } else if (pct < 40) {
+                    statusHint.textContent = '繼續往下撕，露出裡面的秘密！';
+                } else if (pct < 80) {
+                    statusHint.textContent = '快要完成了，粉紅香蕉現身中…';
+                } else {
+                    statusHint.textContent = '再一點點就能完全揭曉！';
+                }
+            }
+        }
+
+        // --- 觸發完成 ---
+        function completePeel() {
+            if (isCompleted) return;
+            isCompleted = true;
+            isDragging = false;
+            isAnimatingAuto = true;
+            targetProgress = 1.0;
+            stopPeelSound();
+            playCompleteChime();
+            triggerVibrate(40);
+            spawnConfetti();
+            updateUI();
+        }
+
+        // --- 重置遊戲 ---
+        function resetGame() {
+            isCompleted = false;
+            isDragging = false;
+            isAnimatingAuto = true;
+            targetProgress = 0.0;
+            confettiParticles = [];
+            stopPeelSound();
+            updateUI();
+        }
+
+        // --- 響應式畫布尺寸調整 ---
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            viewSize = rect.width;
+            dpr = window.devicePixelRatio || 1;
+            canvas.width = Math.floor(viewSize * dpr);
+            canvas.height = Math.floor(viewSize * dpr);
+        }
+
+        // --- 互動事件處理 (滑鼠與觸控) ---
+        function getRelativeY(clientY) {
+            const rect = canvas.getBoundingClientRect();
+            return (clientY - rect.top) / rect.height; // 0.0 ~ 1.0
+        }
+
+        function handlePointerDown(e) {
+            if (isCompleted) return;
+            initAudio();
+            isDragging = true;
+            isAnimatingAuto = false;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            lastPointerY = clientY;
+            lastPointerTime = performance.now();
+        }
+
+        function handlePointerMove(e) {
+            if (!isDragging || isCompleted) return;
+            if (e.cancelable) e.preventDefault();
+
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            const now = performance.now();
+            const dt = Math.max(now - lastPointerTime, 1);
+            const dy = clientY - lastPointerY;
+            const relY = getRelativeY(clientY);
+
+            // 將香蕉有效剝皮區間映射至 0.14 ~ 0.84
+            const newProgress = Math.max(0, Math.min(1, (relY - 0.14) / 0.70));
+
+            // 允許順暢往下撕（亦可小幅往上拉回調整）
+            if (newProgress > peelProgress || (peelProgress - newProgress < 0.06)) {
+                const delta = Math.abs(newProgress - peelProgress);
+                peelProgress = newProgress;
+
+                // 依據移動速度更新撕紙音效與震動
+                const speed = Math.abs(dy) / dt;
+                if (delta > 0.001) {
+                    updatePeelSound(speed);
+                    if (dy > 2) triggerVibrate(10);
+                } else {
+                    stopPeelSound();
+                }
+
+                updateUI();
+
+                // 達到 94% 以上自動完成剝離
+                if (peelProgress >= 0.94) {
+                    completePeel();
+                }
+            }
+
+            lastPointerY = clientY;
+            lastPointerTime = now;
+        }
+
+        function handlePointerUp() {
+            if (!isDragging) return;
+            isDragging = false;
+            stopPeelSound();
+        }
+
+        // 綁定滑鼠事件
+        canvas.addEventListener('mousedown', handlePointerDown);
+        window.addEventListener('mousemove', handlePointerMove, { passive: false });
+        window.addEventListener('mouseup', handlePointerUp);
+
+        // 綁定觸控事件
+        canvas.addEventListener('touchstart', handlePointerDown, { passive: false });
+        window.addEventListener('touchmove', handlePointerMove, { passive: false });
+        window.addEventListener('touchend', handlePointerUp);
+        window.addEventListener('touchcancel', handlePointerUp);
+
+        // --- 按鈕事件 ---
+        soundToggleBtn.addEventListener('click', () => {
+            initAudio();
+            soundEnabled = !soundEnabled;
+            soundIcon.textContent = soundEnabled ? '🔊' : '🔇';
+            soundText.textContent = soundEnabled ? '音效開' : '音效關';
+            if (!soundEnabled) stopPeelSound();
+            showToast(soundEnabled ? '已開啟撕紙音效' : '已靜音');
+        });
+
+        replayBtn.addEventListener('click', () => {
+            resetGame();
+            showToast('黃色香蕉皮已貼回！再試一次吧');
+        });
+
+        downloadBtn.addEventListener('click', () => {
+            try {
+                // 建立暫存畫布合成純白背景、香蕉與簽名
+                const exportCanvas = document.createElement('canvas');
+                exportCanvas.width = BASE_SIZE;
+                exportCanvas.height = BASE_SIZE;
+                const eCtx = exportCanvas.getContext('2d');
+
+                eCtx.fillStyle = '#FFFFFF';
+                eCtx.fillRect(0, 0, BASE_SIZE, BASE_SIZE);
+                eCtx.drawImage(canvas, 0, 0, BASE_SIZE, BASE_SIZE);
+
+                // 繪製標語與簽名
+                eCtx.fillStyle = '#111111';
+                eCtx.font = 'bold 22px "Noto Sans TC", sans-serif';
+                eCtx.textAlign = 'right';
+                eCtx.fillText('◄ PEEL SLOWLY AND SEE', 900, 95);
+
+                eCtx.font = '700 84px "Dancing Script", cursive';
+                eCtx.textAlign = 'right';
+                eCtx.save();
+                eCtx.translate(880, 915);
+                eCtx.rotate(-0.05);
+                eCtx.fillText('Andy Warhol', 0, 0);
+                eCtx.restore();
+
+                const link = document.createElement('a');
+                link.download = `warhol-banana-${Math.round(peelProgress * 100)}pct.png`;
+                link.href = exportCanvas.toDataURL('image/png');
+                link.click();
+                showToast('作品圖片已下載！');
+            } catch (err) {
+                showToast('下載失敗，請稍後再試');
+            }
+        });
+
+        shareBtn.addEventListener('click', () => {
+            const shareText = `我在「Peel Slowly and See — 普普藝術香蕉剝皮體驗」剝開了 ${Math.round(peelProgress * 100)}% 的香蕉！`;
+            // 優先使用相容性最高的 copy 方式
+            const tempInput = document.createElement('textarea');
+            tempInput.value = shareText;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            try {
+                document.execCommand('copy');
+                showToast('已複製分享文字到剪貼簿！');
+            } catch (e) {
+                showToast('已準備好分享內容');
+            }
+            document.body.removeChild(tempInput);
+        });
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // --- 主動畫迴圈 ---
+        function animate(time) {
+            // 自動完成或重置平滑過渡
+            if (isAnimatingAuto) {
+                const diff = targetProgress - peelProgress;
+                if (Math.abs(diff) < 0.005) {
+                    peelProgress = targetProgress;
+                    isAnimatingAuto = false;
+                } else {
+                    peelProgress += diff * 0.14;
+                }
+                updateUI();
+            }
+
+            // 清空並縮放至邏輯 1000x1000 座標系
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const scale = (canvas.width / BASE_SIZE);
+            ctx.scale(scale, scale);
+
+            // 1. 畫底層粉紅香蕉
+            drawPinkBananaLayer();
+
+            // 2. 畫表層黃色香蕉皮與翻折效果
+            drawYellowPeelLayer(peelProgress);
+
+            // 3. 畫蒂頭互動引導圈
+            drawStartHint(time || 0);
+
+            // 4. 畫彩帶慶祝粒子
+            updateAndDrawConfetti();
+
+            ctx.restore();
+            requestAnimationFrame(animate);
+        }
+
+        // --- 初始化啟動 ---
+        window.onload = function () {
+            resizeCanvas();
+            updateUI();
+            requestAnimationFrame(animate);
+        };
+    </script>
+</body>
+</html>
